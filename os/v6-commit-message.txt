@@ -1,0 +1,11 @@
+build/configs/artik05x: Remove private key for code signing
+
+rsa_private.key is used to sign the OS binary of ARTIK053S and
+ARTIK055S. A private key should not be in a public repository, so
+remove it.
+
+The signing key is now taken from ARTIK05X_SIGNING_KEY, or from
+tools/codesigner/rsa_private.key put by the user. Without the key,
+signing is skipped with a warning as rtl8721csm and rtl8730e do, so the
+build does not fail. The download and OTA scripts also check that the
+signed binary exists.

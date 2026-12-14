@@ -1,0 +1,108 @@
+diff --git a/build/configs/artik053s/README.md b/build/configs/artik053s/README.md
+index 7f0427e1..caea544b 100644
+--- a/build/configs/artik053s/README.md
++++ b/build/configs/artik053s/README.md
+@@ -298,8 +298,9 @@ sudo make install
+ ```
+ 
+ ### How to program using OpenOCD
++The private key for signing is not included in TizenRT. To make *tinyara_head.bin-signed* during the build, set *ARTIK05X_SIGNING_KEY* to the absolute path of your key, or copy the key to *build/configs/artik05x/tools/codesigner/rsa_private.key* when you use *dbuild.sh* (do not commit it). You can also sign it manually as below, where `<host>` is *linux64*, *linux32*, *macos*, *win32* or *win64*.
+ ```bash
+-../build/configs/artik05x/tools/codesigner/artik05x_AppCodesigner ../build/configs/artik05x/tools/codesigner/rsa_private.key ../build/output/bin/tinyara_head.bin
++../build/configs/artik05x/tools/codesigner/<host>/artik05x_AppCodesigner /path/to/private.key ../build/output/bin/tinyara_head.bin
+ 
+ openocd -f artik05x.cfg -s ../build/configs/artik05x/scripts -c ' \
+     flash_write bl1    ../build/configs/artik053s/bin/bl1.bin;  \
+diff --git a/build/configs/artik055s/README.md b/build/configs/artik055s/README.md
+index 65f4c263..dc3a6fae 100644
+--- a/build/configs/artik055s/README.md
++++ b/build/configs/artik055s/README.md
+@@ -299,8 +299,9 @@ sudo make install
+ ```
+ 
+ ### How to program using OpenOCD
++The private key for signing is not included in TizenRT. To make *tinyara_head.bin-signed* during the build, set *ARTIK05X_SIGNING_KEY* to the absolute path of your key, or copy the key to *build/configs/artik05x/tools/codesigner/rsa_private.key* when you use *dbuild.sh* (do not commit it). You can also sign it manually as below, where `<host>` is *linux64*, *linux32*, *macos*, *win32* or *win64*.
+ ```bash
+-../build/configs/artik05x/tools/codesigner/artik05x_AppCodesigner ../build/configs/artik05x/tools/codesigner/rsa_private.key ../build/output/bin/tinyara_head.bin
++../build/configs/artik05x/tools/codesigner/<host>/artik05x_AppCodesigner /path/to/private.key ../build/output/bin/tinyara_head.bin
+ 
+ openocd -f artik05x.cfg -s ../build/configs/artik05x/scripts -c ' \
+     flash_write bl1    ../build/configs/artik055s/bin/bl1.bin;  \
+diff --git a/build/configs/artik05x/artik05x_download.sh b/build/configs/artik05x/artik05x_download.sh
+index 4be5c954..4d9ab827 100755
+--- a/build/configs/artik05x/artik05x_download.sh
++++ b/build/configs/artik05x/artik05x_download.sh
+@@ -89,8 +89,8 @@ function board_download()
+ 			fi
+ 			;;
+ 		os)
+-			if [ ! -f ${BIN_PATH}/$3 ];then
+-				echo "#NOTE#: No binary available for $5"
++			if [ ! -f "${BIN_PATH}/$3${SECURE}" ];then
++				echo "#NOTE#: No binary available for $5 ($3${SECURE})"
+ 			else
+ 				commands+="flash_write $5 ${BIN_PATH}/$3${SECURE} ${VERIFY}; "
+ 			fi
+diff --git a/build/configs/artik05x/artik05x_make_bin.sh b/build/configs/artik05x/artik05x_make_bin.sh
+index 06047ec3..3ba84d71 100755
+--- a/build/configs/artik05x/artik05x_make_bin.sh
++++ b/build/configs/artik05x/artik05x_make_bin.sh
+@@ -33,6 +33,10 @@ ARTIK05X_DIR_PATH=${CONFIGS_DIR_PATH}/artik05x
+ CODESIGNER_TOOL=artik05x_AppCodesigner
+ CODESIGNER_DIR_PATH=${ARTIK05X_DIR_PATH}/tools/codesigner
+ 
++# Signing key is not provided in public.
++# Set ARTIK05X_SIGNING_KEY or put your key here, but do not commit it.
++SIGNING_KEY=${ARTIK05X_SIGNING_KEY:-${CODESIGNER_DIR_PATH}/rsa_private.key}
++
+ while test $# -gt 0; do
+ 	case $1 in
+ 		--bin)
+@@ -79,12 +83,25 @@ add_checksum() {
+ }
+ 
+ signing() {
++	# remove old signed binary so that it is not used with the new one
++	rm -f "${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}-signed"
++
++	if [ ! -f "${SIGNING_KEY}" ]; then
++		if [ -n "${ARTIK05X_SIGNING_KEY}" ]; then
++			echo "Error!! ${SIGNING_KEY} is not found. ARTIK05X_SIGNING_KEY should be an absolute path."
++			exit 1
++		fi
++		echo "Warning: signing key not found, skipping signing..."
++		echo "Set ARTIK05X_SIGNING_KEY to sign ${SAMSUNG_NS2_BIN} for ARTIK053S, ARTIK055S."
++		return 0
++	fi
++
+ 	if [ ! -f ${CODESIGNER_PATH}/${CODESIGNER_TOOL} ]; then
+ 		echo "${CODESIGNER_TOOL} should be in ${CODESIGNER_PATH} to use secure boards like ARTIK053S, ARTIK055S."
+ 		exit 1
+ 	fi
+ 
+-	${CODESIGNER_PATH}/${CODESIGNER_TOOL} ${CODESIGNER_DIR_PATH}/rsa_private.key ${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}
++	"${CODESIGNER_PATH}/${CODESIGNER_TOOL}" "${SIGNING_KEY}" "${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}"
+ }
+ 
+ add_checksum
+diff --git a/build/configs/artik05x/artik05x_ota.sh b/build/configs/artik05x/artik05x_ota.sh
+index 8a7b2273..adc51ea6 100755
+--- a/build/configs/artik05x/artik05x_ota.sh
++++ b/build/configs/artik05x/artik05x_ota.sh
+@@ -81,4 +81,9 @@ while test $# -gt 0; do
+ 	esac
+ 	shift
+ done
++
++if [ ! -f "${TIZENRT_BIN}" ]; then
++	echo "Error!! ${TIZENRT_BIN} is not found."
++	exit 1
++fi
+ ota_crc
+diff --git a/build/configs/artik05x/tools/codesigner/rsa_private.key b/build/configs/artik05x/tools/codesigner/rsa_private.key
+deleted file mode 100644
+index 76fdbc3dc37c69d446f35488b81f640065acd312..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
